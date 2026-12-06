@@ -735,6 +735,7 @@
         let trendChart = null;
         let categoryTrendChart = null;
         let categoryTrendSelection = new Set();
+        let categoryTrendInitialized = false;
         let compareChart = null;
         let crimeMarkers = [];         // For filtering on crime map
         let currentForceData = null;   // Cache force details (socials etc)
@@ -2651,7 +2652,10 @@
 
             // Drop selections for categories no longer present; default to top 3 on first load.
             categoryTrendSelection = new Set([...categoryTrendSelection].filter(c => totals[c]));
-            if (!categoryTrendSelection.size) categories.slice(0, 3).forEach(c => categoryTrendSelection.add(c));
+            if (!categoryTrendInitialized) {
+                categories.slice(0, 3).forEach(c => categoryTrendSelection.add(c));
+                categoryTrendInitialized = true;
+            }
 
             const controls = document.createElement('div');
             controls.className = 'col-12';
