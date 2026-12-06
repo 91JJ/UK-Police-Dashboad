@@ -733,7 +733,8 @@
         let forcesMap = null;          // Leaflet map on landing
         let categoryChart = null;
         let trendChart = null;
-        let categoryTrendCharts = [];
+        let categoryTrendChart = null;
+        let categoryTrendSelection = new Set();
         let compareChart = null;
         let crimeMarkers = [];         // For filtering on crime map
         let currentForceData = null;   // Cache force details (socials etc)
@@ -1719,7 +1720,7 @@
             document.getElementById('social-links').innerHTML = '';
             if (categoryChart) { categoryChart.destroy(); categoryChart = null; }
             if (trendChart) { trendChart.destroy(); trendChart = null; }
-            categoryTrendCharts.forEach(ch => ch.destroy()); categoryTrendCharts = [];
+            if (categoryTrendChart) { categoryTrendChart.destroy(); categoryTrendChart = null; }
             
             // Show loading state on stats
             document.getElementById('stats-row').innerHTML = `
@@ -2630,8 +2631,7 @@
             const grid = document.getElementById('category-trends-grid');
             if (!grid) return;
 
-            categoryTrendCharts.forEach(ch => ch.destroy());
-            categoryTrendCharts = [];
+            if (categoryTrendChart) { categoryTrendChart.destroy(); categoryTrendChart = null; }
             grid.innerHTML = '';
 
             const series = Array.isArray(currentMonthlySeries) ? currentMonthlySeries : [];
@@ -2649,46 +2649,79 @@
             const categories = Object.keys(totals).sort((a, b) => totals[b] - totals[a]);
             const labels = series.map(s => formatMonthLabel(s.month));
 
-            categories.forEach(cat => {
-                const color = getCategoryColor(cat);
-                const col = document.createElement('div');
-                col.className = 'col-12 col-md-6 col-xl-4';
-                const card = document.createElement('div');
-                card.className = 'border rounded p-2 h-100';
-                const heading = document.createElement('div');
-                heading.className = 'small fw-bold text-capitalize';
-                heading.textContent = `${cat.replace(/-/g, ' ')} (${totals[cat]})`;
-                const box = document.createElement('div');
-                box.className = 'chart-container';
-                box.style.height = '160px';
-                const canvas = document.createElement('canvas');
-                box.appendChild(canvas);
-                card.append(heading, box);
-                col.appendChild(card);
-                grid.appendChild(col);
+            // Drop selections for categories no longer present; default to top 3 on first load.
+            categoryTrendSelection = new Set([...categoryTrendSelection].filter(c => totals[c]));
+            if (!categoryTrendSelection.size) categories.slice(0, 3).forEach(c => categoryTrendSelection.add(c));
 
-                categoryTrendCharts.push(new Chart(canvas, {
+            const controls = document.createElement('div');
+            controls.className = 'col-12';
+            controls.innerHTML = `<div class="mb-2 small">
+                <button type="button" class="btn btn-sm btn-outline-secondary me-1" id="cat-trend-all">Select all</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary" id="cat-trend-none">Clear</button>
+            </div><div id="cat-trend-filters" class="d-flex flex-wrap gap-2"></div>`;
+            const chartCol = document.createElement('div');
+            chartCol.className = 'col-12';
+            chartCol.innerHTML = '<div class="chart-container" style="height:320px"><canvas id="category-trend-chart"></canvas></div>';
+            grid.append(controls, chartCol);
+
+            const filters = controls.querySelector('#cat-trend-filters');
+            categories.forEach(cat => {
+                const id = `cat-trend-${cat}`;
+                const wrap = document.createElement('div');
+                wrap.className = 'form-check';
+                const input = document.createElement('input');
+                input.type = 'checkbox';
+                input.className = 'form-check-input';
+                input.id = id;
+                input.value = cat;
+                input.checked = categoryTrendSelection.has(cat);
+                const label = document.createElement('label');
+                label.className = 'form-check-label small text-capitalize';
+                label.htmlFor = id;
+                label.textContent = cat.replace(/-/g, ' ');
+                wrap.append(input, label);
+                filters.appendChild(wrap);
+            });
+
+            const render = () => {
+                categoryTrendSelection = new Set(
+                    [...filters.querySelectorAll('input:checked')].map(i => i.value)
+                );
+                if (categoryTrendChart) categoryTrendChart.destroy();
+                categoryTrendChart = new Chart(document.getElementById('category-trend-chart'), {
                     type: 'line',
                     data: {
                         labels,
-                        datasets: [{
-                            label: cat.replace(/-/g, ' '),
-                            data: series.map(s => (s.byCategory && s.byCategory[cat]) || 0),
-                            borderColor: color,
-                            backgroundColor: color + '22',
-                            tension: 0.3,
-                            fill: true,
-                            pointRadius: 2
-                        }]
+                        datasets: categories.filter(c => categoryTrendSelection.has(c)).map(cat => {
+                            const color = getCategoryColor(cat);
+                            return {
+                                label: cat.replace(/-/g, ' '),
+                                data: series.map(s => (s.byCategory && s.byCategory[cat]) || 0),
+                                borderColor: color,
+                                backgroundColor: color,
+                                tension: 0.3,
+                                pointRadius: 3
+                            };
+                        })
                     },
                     options: {
                         responsive: true,
                         maintainAspectRatio: false,
-                        plugins: { legend: { display: false } },
                         scales: { y: { beginAtZero: true, ticks: { precision: 0 } } }
                     }
-                }));
+                });
+            };
+
+            filters.addEventListener('change', render);
+            controls.querySelector('#cat-trend-all').addEventListener('click', () => {
+                filters.querySelectorAll('input').forEach(i => i.checked = true);
+                render();
             });
+            controls.querySelector('#cat-trend-none').addEventListener('click', () => {
+                filters.querySelectorAll('input').forEach(i => i.checked = false);
+                render();
+            });
+            render();
         }
 
         function populateCrimesTable() {
@@ -2938,7 +2971,7 @@
             crimeLegendControl = null;
             if (categoryChart) { categoryChart.destroy(); categoryChart = null; }
             if (trendChart) { trendChart.destroy(); trendChart = null; }
-            categoryTrendCharts.forEach(ch => ch.destroy()); categoryTrendCharts = [];
+            if (categoryTrendChart) { categoryTrendChart.destroy(); categoryTrendChart = null; }
             
             // Re-init forces map if needed (in case user returns)
             setTimeout(() => {
