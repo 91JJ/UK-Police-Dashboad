@@ -648,6 +648,18 @@
     </div>
 
     <!-- Comparison Modal -->
+    <div class="modal fade" id="categoryTrendModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title"><i class="bi bi-graph-up me-2"></i><span id="category-trend-modal-title"></span></h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body" id="category-trend-modal-body"></div>
+            </div>
+        </div>
+    </div>
+
     <div class="modal fade" id="comparisonModal" tabindex="-1" aria-hidden="true">
         <div class="modal-dialog modal-xl modal-dialog-scrollable">
             <div class="modal-content">
@@ -2711,6 +2723,14 @@
                     options: {
                         responsive: true,
                         maintainAspectRatio: false,
+                        interaction: { mode: 'index', intersect: false },
+                        onClick: (evt, _els, chart) => {
+                            const hit = chart.getElementsAtEventForMode(evt, 'index', { intersect: false }, true);
+                            if (hit.length) showCategoryTrendDetails(hit[0].index);
+                        },
+                        onHover: (evt, _els, chart) => {
+                            chart.canvas.style.cursor = 'pointer';
+                        },
                         scales: { y: { beginAtZero: true, ticks: { precision: 0 } } }
                     }
                 });
@@ -2726,6 +2746,46 @@
                 render();
             });
             render();
+        }
+
+        function showCategoryTrendDetails(index) {
+            const series = Array.isArray(currentMonthlySeries) ? currentMonthlySeries : [];
+            const point = series[index];
+            if (!point) return;
+            const prev = series[index - 1];
+            const total = point.count || 0;
+
+            const rows = [...categoryTrendSelection]
+                .map(cat => ({ cat, n: (point.byCategory && point.byCategory[cat]) || 0, p: prev ? ((prev.byCategory && prev.byCategory[cat]) || 0) : null }))
+                .sort((a, b) => b.n - a.n)
+                .map(({ cat, n, p }) => {
+                    const share = total ? Math.round((n / total) * 100) : 0;
+                    let change = '<span class="text-muted">—</span>';
+                    if (p !== null) {
+                        const diff = n - p;
+                        const cls = diff > 0 ? 'text-danger' : diff < 0 ? 'text-success' : 'text-muted';
+                        const arrow = diff > 0 ? '▲' : diff < 0 ? '▼' : '•';
+                        change = `<span class="${cls}">${arrow} ${Math.abs(diff)}</span>`;
+                    }
+                    return `<tr>
+                        <td><span class="d-inline-block rounded-circle me-2" style="width:10px;height:10px;background:${getCategoryColor(cat)}"></span><span class="text-capitalize">${escapeHtml(cat.replace(/-/g, ' '))}</span></td>
+                        <td class="text-end fw-bold">${n}</td>
+                        <td class="text-end">${share}%</td>
+                        <td class="text-end">${change}</td>
+                    </tr>`;
+                }).join('');
+
+            document.getElementById('category-trend-modal-title').textContent = formatMonthLabel(point.month);
+            document.getElementById('category-trend-modal-body').innerHTML = `
+                <div class="mb-3 text-center">
+                    <div class="display-6 fw-bold">${total}</div>
+                    <div class="text-muted small">total crimes in this month${prev ? ` (${total - prev.count >= 0 ? '+' : ''}${total - prev.count} vs ${escapeHtml(formatMonthLabel(prev.month))})` : ''}</div>
+                </div>
+                ${rows ? `<table class="table table-sm align-middle mb-0">
+                    <thead><tr><th>Category</th><th class="text-end">Crimes</th><th class="text-end">Share</th><th class="text-end">vs prev</th></tr></thead>
+                    <tbody>${rows}</tbody>
+                </table>` : '<div class="text-muted small text-center">Select a category to see its stats.</div>'}`;
+            bootstrap.Modal.getOrCreateInstance(document.getElementById('categoryTrendModal')).show();
         }
 
         function populateCrimesTable() {
