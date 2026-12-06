@@ -556,6 +556,16 @@
                             </div>
                         </div>
                         
+                        <!-- Monthly trend per category -->
+                        <div class="col-12">
+                            <div class="card">
+                                <div class="card-header bg-white"><strong id="category-trend-title">Monthly trend by category</strong></div>
+                                <div class="card-body">
+                                    <div class="row g-3" id="category-trends-grid"></div>
+                                </div>
+                            </div>
+                        </div>
+
                         <!-- Stop & Search summary -->
                         <div class="col-12">
                             <div class="card">
@@ -723,6 +733,7 @@
         let forcesMap = null;          // Leaflet map on landing
         let categoryChart = null;
         let trendChart = null;
+        let categoryTrendCharts = [];
         let compareChart = null;
         let crimeMarkers = [];         // For filtering on crime map
         let currentForceData = null;   // Cache force details (socials etc)
@@ -1708,6 +1719,7 @@
             document.getElementById('social-links').innerHTML = '';
             if (categoryChart) { categoryChart.destroy(); categoryChart = null; }
             if (trendChart) { trendChart.destroy(); trendChart = null; }
+            categoryTrendCharts.forEach(ch => ch.destroy()); categoryTrendCharts = [];
             
             // Show loading state on stats
             document.getElementById('stats-row').innerHTML = `
@@ -1833,7 +1845,9 @@
                     const url = `https://data.police.uk/api/crimes-street/all-crime?lat=${lat}&lng=${lng}&date=${monthIso}`;
                     const monthCrimes = await cachedFetch(url);
                     const safeMonthCrimes = Array.isArray(monthCrimes) ? monthCrimes : [];
-                    currentMonthlySeries.unshift({ month: monthIso, count: safeMonthCrimes.length });
+                    const byCategory = {};
+                    safeMonthCrimes.forEach(c => { byCategory[c.category] = (byCategory[c.category] || 0) + 1; });
+                    currentMonthlySeries.unshift({ month: monthIso, count: safeMonthCrimes.length, byCategory });
                     currentCrimes.push(...safeMonthCrimes);
                 }
 
@@ -2531,6 +2545,7 @@
             
             // 2. Trend line chart (multi-month)
             await buildTrendLineChart();
+            buildCategoryTrendCharts();
             
             // 3. Populate recent crimes table
             populateCrimesTable();
@@ -2608,6 +2623,71 @@
                     plugins: { legend: { display: false } },
                     scales: { y: { beginAtZero: true } }
                 }
+            });
+        }
+
+        function buildCategoryTrendCharts() {
+            const grid = document.getElementById('category-trends-grid');
+            if (!grid) return;
+
+            categoryTrendCharts.forEach(ch => ch.destroy());
+            categoryTrendCharts = [];
+            grid.innerHTML = '';
+
+            const series = Array.isArray(currentMonthlySeries) ? currentMonthlySeries : [];
+            if (!series.length) return;
+
+            const titleEl = document.getElementById('category-trend-title');
+            if (titleEl) {
+                titleEl.textContent = `Monthly trend by category (last ${series.length} month${series.length === 1 ? '' : 's'})`;
+            }
+
+            const totals = {};
+            series.forEach(s => Object.entries(s.byCategory || {}).forEach(([cat, n]) => {
+                totals[cat] = (totals[cat] || 0) + n;
+            }));
+            const categories = Object.keys(totals).sort((a, b) => totals[b] - totals[a]);
+            const labels = series.map(s => formatMonthLabel(s.month));
+
+            categories.forEach(cat => {
+                const color = getCategoryColor(cat);
+                const col = document.createElement('div');
+                col.className = 'col-12 col-md-6 col-xl-4';
+                const card = document.createElement('div');
+                card.className = 'border rounded p-2 h-100';
+                const heading = document.createElement('div');
+                heading.className = 'small fw-bold text-capitalize';
+                heading.textContent = `${cat.replace(/-/g, ' ')} (${totals[cat]})`;
+                const box = document.createElement('div');
+                box.className = 'chart-container';
+                box.style.height = '160px';
+                const canvas = document.createElement('canvas');
+                box.appendChild(canvas);
+                card.append(heading, box);
+                col.appendChild(card);
+                grid.appendChild(col);
+
+                categoryTrendCharts.push(new Chart(canvas, {
+                    type: 'line',
+                    data: {
+                        labels,
+                        datasets: [{
+                            label: cat.replace(/-/g, ' '),
+                            data: series.map(s => (s.byCategory && s.byCategory[cat]) || 0),
+                            borderColor: color,
+                            backgroundColor: color + '22',
+                            tension: 0.3,
+                            fill: true,
+                            pointRadius: 2
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: { legend: { display: false } },
+                        scales: { y: { beginAtZero: true, ticks: { precision: 0 } } }
+                    }
+                }));
             });
         }
 
@@ -2858,6 +2938,7 @@
             crimeLegendControl = null;
             if (categoryChart) { categoryChart.destroy(); categoryChart = null; }
             if (trendChart) { trendChart.destroy(); trendChart = null; }
+            categoryTrendCharts.forEach(ch => ch.destroy()); categoryTrendCharts = [];
             
             // Re-init forces map if needed (in case user returns)
             setTimeout(() => {
