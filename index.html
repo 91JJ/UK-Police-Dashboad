@@ -2674,10 +2674,13 @@
             controls.innerHTML = `<div class="mb-2 small">
                 <button type="button" class="btn btn-sm btn-outline-secondary me-1" id="cat-trend-all">Select all</button>
                 <button type="button" class="btn btn-sm btn-outline-secondary" id="cat-trend-none">Clear</button>
+                <label for="cat-trend-month" class="ms-3 me-1">Month details:</label>
+                <select id="cat-trend-month" class="form-select form-select-sm d-inline-block w-auto"></select>
+                <button type="button" class="btn btn-sm btn-outline-primary ms-1" id="cat-trend-details">View details</button>
             </div><div id="cat-trend-filters" class="d-flex flex-wrap gap-2"></div>`;
             const chartCol = document.createElement('div');
             chartCol.className = 'col-12';
-            chartCol.innerHTML = '<div class="chart-container" style="height:320px"><canvas id="category-trend-chart"></canvas></div>';
+            chartCol.innerHTML = '<div class="chart-container" style="height:320px"><canvas id="category-trend-chart" role="img" aria-label="Monthly crime trend by category. Use the month selector above to view details."></canvas></div>';
             grid.append(controls, chartCol);
 
             const filters = controls.querySelector('#cat-trend-filters');
@@ -2697,6 +2700,18 @@
                 label.textContent = cat.replace(/-/g, ' ');
                 wrap.append(input, label);
                 filters.appendChild(wrap);
+            });
+
+            const monthSelect = controls.querySelector('#cat-trend-month');
+            series.forEach((s, i) => {
+                const opt = document.createElement('option');
+                opt.value = i;
+                opt.textContent = labels[i];
+                monthSelect.appendChild(opt);
+            });
+            monthSelect.value = series.length - 1;
+            controls.querySelector('#cat-trend-details').addEventListener('click', () => {
+                showCategoryTrendDetails(Number(monthSelect.value), series);
             });
 
             const render = () => {
@@ -2726,7 +2741,7 @@
                         interaction: { mode: 'index', intersect: false },
                         onClick: (evt, _els, chart) => {
                             const hit = chart.getElementsAtEventForMode(evt, 'index', { intersect: false }, true);
-                            if (hit.length) showCategoryTrendDetails(hit[0].index);
+                            if (hit.length) showCategoryTrendDetails(hit[0].index, series);
                         },
                         onHover: (evt, _els, chart) => {
                             chart.canvas.style.cursor = 'pointer';
@@ -2748,8 +2763,7 @@
             render();
         }
 
-        function showCategoryTrendDetails(index) {
-            const series = Array.isArray(currentMonthlySeries) ? currentMonthlySeries : [];
+        function showCategoryTrendDetails(index, series) {
             const point = series[index];
             if (!point) return;
             const prev = series[index - 1];
